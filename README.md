@@ -1,156 +1,179 @@
-# API Testing Playground
+# SaaS Subscription Platform — API Testing Playground
 
-A small **FastAPI** app for practising API testing skills. It exposes a spread
-of REST endpoints with different response shapes, one **bearer-token protected**
-endpoint, auto-generated **Swagger** docs, and a **GraphQL** endpoint.
+A local training backend that simulates a **SaaS subscription purchase** with a
+**mock Worldpay payment gateway**. Built for QA engineers to practise API,
+integration, contract, payment-flow, authentication, validation and
+error-handling testing.
 
-The data lives in memory and is shared between REST and GraphQL, so you can
-mutate via one and read via the other. Restarting the server resets everything.
+> ⚠️ This is a deliberately insecure training app. Passwords are stored in plain
+> text on purpose, and auth is a toy bearer-token scheme. Never use any of this
+> in production.
 
 ## Tech stack
 
-- [FastAPI](https://fastapi.tiangolo.com/) — REST + automatic OpenAPI/Swagger
-- [Strawberry](https://strawberry.rocks/) — GraphQL
-- [Uvicorn](https://www.uvicorn.org/) — ASGI server
-- [uv](https://docs.astral.sh/uv/) — package manager
+- Python 3.13+
+- FastAPI + Uvicorn
+- Pydantic (request validation)
+- SQLAlchemy 2.0 + SQLite
+- Strawberry GraphQL
+- Swagger/OpenAPI + ReDoc docs
+- pytest (integration tests)
+- Docker support
 
-## Setup & run
+## Quick start
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
+### Local (uv)
 
 ```bash
-# Install dependencies (creates a .venv automatically)
-uv sync
-
-# Run the server with auto-reload
-uv run uvicorn app.main:app --reload
+uv sync                                   # create venv + install deps
+uv run uvicorn app.main:app --reload      # serve at http://127.0.0.1:8000
 ```
 
-The API is then available at <http://127.0.0.1:8000>.
-
-| What            | URL                                      |
-| --------------- | ---------------------------------------- |
-| Swagger UI      | <http://127.0.0.1:8000/docs>             |
-| ReDoc           | <http://127.0.0.1:8000/redoc>            |
-| OpenAPI schema  | <http://127.0.0.1:8000/openapi.json>     |
-| GraphiQL (GQL)  | <http://127.0.0.1:8000/graphql>          |
-
-## REST endpoints
-
-| Method   | Path               | Auth   | What it shows                                   |
-| -------- | ------------------ | ------ | ----------------------------------------------- |
-| `GET`    | `/`                | —      | Landing message                                 |
-| `GET`    | `/health`          | —      | Health check object                             |
-| `GET`    | `/users`           | —      | List response                                   |
-| `GET`    | `/users/{id}`      | —      | Single object by **path param** (404 if absent) |
-| `POST`   | `/users`           | —      | Create resource → **201**                       |
-| `DELETE` | `/users/{id}`      | —      | **204 No Content** (404 if absent)              |
-| `GET`    | `/products`        | —      | List with **query-param** filters               |
-| `POST`   | `/products`        | —      | Create resource → **201**                       |
-| `POST`   | `/auth/login`      | —      | Returns a bearer token                          |
-| `GET`    | `/auth/me`         | **✓**  | **Protected** — requires bearer token           |
-| `GET`    | `/headers`         | —      | Echoes a request **header**                     |
-| `GET`    | `/slow`            | —      | **Delayed** response (timeout testing)          |
-| `GET`    | `/flaky`           | —      | Fails ~50% with **503** (retry testing)         |
-| `POST`   | `/echo`            | —      | Echoes back the JSON you send                   |
-
-### Examples
+### Local (pip)
 
 ```bash
-# List users
-curl http://127.0.0.1:8000/users
-
-# Get one user (or a 404)
-curl http://127.0.0.1:8000/users/1
-curl -i http://127.0.0.1:8000/users/999
-
-# Create a user (201)
-curl -X POST http://127.0.0.1:8000/users \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Katherine Johnson","email":"katherine@example.com","role":"user"}'
-
-# Delete a user (204)
-curl -i -X DELETE http://127.0.0.1:8000/users/2
-
-# Filter products with query params
-curl "http://127.0.0.1:8000/products?in_stock=true&max_price=50"
-
-# Slow + flaky endpoints
-curl "http://127.0.0.1:8000/slow?seconds=2"
-curl -i http://127.0.0.1:8000/flaky
+python3.13 -m venv .venv && source .venv/bin/activate
+pip install -e .
+uvicorn app.main:app --reload
 ```
 
-## Authentication (bearer token)
-
-The protected endpoint is `GET /auth/me`. Get a token from `/auth/login`
-(any non-empty username/password works — it always returns the same demo
-token, `secret-token-123`), then send it in the `Authorization` header.
+### Docker
 
 ```bash
-# 1. Log in to get a token
-TOKEN=$(curl -s -X POST http://127.0.0.1:8000/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"demo","password":"password"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
-
-# 2. Call the protected endpoint with the token
-curl http://127.0.0.1:8000/auth/me -H "Authorization: Bearer $TOKEN"
-
-# Without a token you get 401:
-curl -i http://127.0.0.1:8000/auth/me
+docker compose up --build                 # serves at http://127.0.0.1:8000
 ```
 
-In Swagger UI, click **Authorize** (top right) and paste the token.
+### Interactive docs
 
-## GraphQL
+- Swagger UI: http://127.0.0.1:8000/docs
+- ReDoc: http://127.0.0.1:8000/redoc
+- GraphiQL: http://127.0.0.1:8000/graphql
 
-The GraphQL endpoint is at `/graphql`. Open it in a browser for the interactive
-**GraphiQL** explorer, or POST queries directly.
+## Business flow
 
-### Schema
+```
+register → login → tokenize card → create subscription
+                                        │
+                                        ▼
+                              mock Worldpay gateway
+                                        │
+                            store payment result + create
+                            subscription if payment succeeds
+```
 
-- **Queries**
-  - `users` → list of users
-  - `user(id: Int!)` → single user or null
-  - `products(inStock: Boolean)` → list of products, optionally filtered
-- **Mutations**
-  - `addUser(name: String!, email: String!, role: String = "user")` → created user
+## Endpoints
 
-### Examples
+| Method | Path                  | Auth   | Description |
+|--------|-----------------------|--------|-------------|
+| GET    | `/health`             | –      | Health check |
+| GET    | `/plans`              | –      | List subscription plans |
+| GET    | `/plans/{id}`         | –      | Get one plan |
+| POST   | `/users/register`     | –      | Register a user (validated) |
+| POST   | `/auth/login`         | –      | Log in, returns bearer token |
+| POST   | `/payments/tokenize`  | –      | Exchange card data for a token |
+| POST   | `/payments/charge`    | –      | Charge a token via the mock gateway |
+| GET    | `/payments`           | Bearer | Paginated payment history |
+| POST   | `/subscriptions`      | Bearer | Full purchase flow |
+| GET    | `/profile`            | Bearer | User + subscription + payments |
+| POST   | `/graphql`            | –      | Read-only GraphQL queries |
+
+## Subscription plans
+
+| Plan  | Amount | Currency |
+|-------|--------|----------|
+| plan1 | 10     | USD      |
+| plan2 | 50     | USD      |
+| plan3 | 100    | USD      |
+
+## Authentication scenarios
+
+- **User not found** → `404`
+- **Invalid password** → `401`
+- **Account locked** → `423` (locks after 3 consecutive failed logins)
+
+## Validation scenarios (registration)
+
+`first_name`/`last_name`: required, 2–50 chars, letters only.
+`address`: required, 5–200 chars. `email`: valid format + unique (`409` on
+duplicate). `password`: 8–64 chars. Field errors return `422`.
+
+## Card tokenization
+
+`POST /payments/tokenize` validates **card length**, the **Luhn checksum**,
+**CVV length**, **expiry** (rejects expired cards) and **cardholder name**.
+The card number and CVV are **never stored** — only a token, the last four
+digits, the brand and the gateway scenario.
+
+## Payment gateway scenarios & test cards
+
+The mock gateway returns a deterministic outcome based on the card you tokenize.
+All numbers are Luhn-valid.
+
+| Test card            | Gateway status          | Reason               |
+|----------------------|-------------------------|----------------------|
+| 4111111111111111     | `SETTLED`               | –                    |
+| 5555555555554444     | `SETTLED`               | –                    |
+| 378282246310005      | `SETTLED`               | –                    |
+| 4242424242424242     | `AUTHORIZED`            | –                    |
+| 5105105105105100     | `AUTHORIZED`            | –                    |
+| 4000000000000002     | `DECLINED`              | `INSUFFICIENT_FUNDS` |
+| 4000000000000127     | `DECLINED`              | `INVALID_CARD`       |
+| 4000000000000069     | `DECLINED`              | `FRAUD_SUSPECTED`    |
+| 4000000000003220     | `3DS_REQUIRED`          | –                    |
+| 4000000000000259     | `TIMEOUT`               | –                    |
+| 4000000000000119     | `PROVIDER_ERROR`        | –                    |
+| 4000000000009995     | `DUPLICATE_TRANSACTION` | –                    |
+
+`POST /payments/charge` always returns `200` with the raw gateway
+status/reason. `POST /subscriptions` maps non-success outcomes to HTTP codes:
+`402` declined/3DS, `409` duplicate, `502` provider error, `504` timeout. The
+payment is recorded either way; the subscription is created only on
+`AUTHORIZED`/`SETTLED`.
+
+## Running the tests
+
+### pytest (integration)
 
 ```bash
-# Query in-stock products
-curl -X POST http://127.0.0.1:8000/graphql \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"{ products(inStock: true) { id name price } }"}'
+uv run pytest
+```
 
-# Query a single user
-curl -X POST http://127.0.0.1:8000/graphql \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"{ user(id: 1) { name email role } }"}'
+Tests run against an isolated in-memory SQLite database — no server needed.
 
-# Mutation: add a user
-curl -X POST http://127.0.0.1:8000/graphql \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"mutation { addUser(name: \"Mary Jackson\", email: \"mary@example.com\") { id name } }"}'
+### Postman
+
+Import `postman/SaaS-Subscription-Platform.postman_collection.json`. The
+requests are ordered for a full run and capture `token`/`user_id`/`card_token`
+automatically. Or run headless with Newman:
+
+```bash
+newman run postman/SaaS-Subscription-Platform.postman_collection.json
+```
+
+### Playwright (API)
+
+```bash
+uv run uvicorn app.main:app          # terminal 1: start the server
+cd playwright && npm install && npx playwright test   # terminal 2
 ```
 
 ## Project layout
 
 ```
 app/
-├── __init__.py
-├── main.py            # FastAPI app + all REST endpoints + GraphQL mount
-├── models.py          # Pydantic request/response models (drive Swagger schema)
-├── graphql_schema.py  # Strawberry GraphQL schema
-└── data.py            # Shared in-memory sample data
-pyproject.toml         # Dependencies (managed by uv)
-README.md
+  main.py            FastAPI app + router/GraphQL wiring
+  config.py          env-driven settings
+  database.py        SQLAlchemy engine/session/Base
+  models.py          ORM models (User, CardToken, Payment, Subscription)
+  schemas.py         Pydantic request/response models + validators
+  security.py        bearer-token auth
+  gateway.py         mock Worldpay gateway (separate service module)
+  services.py        shared charge logic
+  data.py            plans + test-card → scenario map
+  ids.py             prefixed id helpers
+  graphql_schema.py  Strawberry GraphQL schema
+  routers/           plans, users, auth, payments, subscriptions, profile
+tests/               pytest integration tests
+postman/             Postman collection
+playwright/          Playwright API tests
 ```
-
-## Ideas for practice
-
-- Assert status codes: 200, 201, 204, 400, 401, 404, 503.
-- Validate response bodies against the OpenAPI schema (`/openapi.json`).
-- Test the auth flow: missing token, wrong token, valid token.
-- Add retries around `/flaky` and timeouts around `/slow`.
-- Round-trip data: create via REST, read via GraphQL.

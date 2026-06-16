@@ -1,11 +1,23 @@
 [project]
-name = "api-testing-playground"
-version = "0.1.0"
-description = "A FastAPI playground for practising API testing: REST + GraphQL + bearer auth + Swagger"
-requires-python = ">=3.12"
+name = "saas-subscription-playground"
+version = "1.0.0"
+description = "A FastAPI SaaS subscription platform with a mock payment gateway, for API/integration testing practice"
+requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.136.3",
-    "pydantic>=2.13.4",
+    "pydantic[email]>=2.13.4",
+    "sqlalchemy>=2.0.36",
     "strawberry-graphql[fastapi]>=0.316.0",
     "uvicorn[standard]>=0.49.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.28.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["."]

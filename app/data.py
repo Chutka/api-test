@@ -1,36 +1,50 @@
-"""In-memory sample data used across REST and GraphQL endpoints.
+"""Static reference data: subscription plans and gateway test cards.
 
-Kept deliberately tiny and mutable so the API behaves like a real (if toy)
-backend: POSTs append, DELETEs remove, etc. Restarting the server resets it.
+Plans are predefined (not stored in the database). Test cards map a card number
+to a simulated payment-gateway scenario so you can deterministically trigger any
+outcome from the mock Worldpay gateway.
 """
 
 from __future__ import annotations
 
-from itertools import count
+from .gateway import GatewayScenario
 
-# Auto-incrementing id generators (start past the seed data).
-_user_ids = count(4)
-_product_ids = count(4)
+# --------------------------------------------------------------------------- #
+# Subscription plans
+# --------------------------------------------------------------------------- #
 
-USERS: list[dict] = [
-    {"id": 1, "name": "Ada Lovelace", "email": "ada@example.com", "role": "admin"},
-    {"id": 2, "name": "Alan Turing", "email": "alan@example.com", "role": "user"},
-    {"id": 3, "name": "Grace Hopper", "email": "grace@example.com", "role": "user"},
-]
-
-PRODUCTS: list[dict] = [
-    {"id": 1, "name": "Keyboard", "price": 49.99, "in_stock": True},
-    {"id": 2, "name": "Mouse", "price": 24.50, "in_stock": True},
-    {"id": 3, "name": "Monitor", "price": 199.00, "in_stock": False},
-]
-
-# A single demo token. In a real app this would come from a login flow.
-VALID_TOKEN = "secret-token-123"
+PLANS: dict[str, dict] = {
+    "plan1": {"id": "plan1", "name": "plan1", "amount": 10, "currency": "USD"},
+    "plan2": {"id": "plan2", "name": "plan2", "amount": 50, "currency": "USD"},
+    "plan3": {"id": "plan3", "name": "plan3", "amount": 100, "currency": "USD"},
+}
 
 
-def next_user_id() -> int:
-    return next(_user_ids)
+# --------------------------------------------------------------------------- #
+# Test cards
+# --------------------------------------------------------------------------- #
+# Every number below is Luhn-valid so it passes tokenization. The mapped
+# scenario then drives the mock gateway's response at charge time.
+
+TEST_CARDS: dict[str, GatewayScenario] = {
+    "4111111111111111": GatewayScenario.SETTLED,
+    "5555555555554444": GatewayScenario.SETTLED,
+    "378282246310005": GatewayScenario.SETTLED,
+    "4242424242424242": GatewayScenario.AUTHORIZED,
+    "5105105105105100": GatewayScenario.AUTHORIZED,
+    "4000000000000002": GatewayScenario.DECLINED_INSUFFICIENT_FUNDS,
+    "4000000000000127": GatewayScenario.DECLINED_INVALID_CARD,
+    "4000000000000069": GatewayScenario.FRAUD_SUSPECTED,
+    "4000000000003220": GatewayScenario.THREE_DS_REQUIRED,
+    "4000000000000259": GatewayScenario.TIMEOUT,
+    "4000000000000119": GatewayScenario.PROVIDER_ERROR,
+    "4000000000009995": GatewayScenario.DUPLICATE_TRANSACTION,
+}
+
+#: Any Luhn-valid card not listed above falls back to this scenario.
+DEFAULT_SCENARIO = GatewayScenario.SETTLED
 
 
-def next_product_id() -> int:
-    return next(_product_ids)
+def scenario_for_card(card_number: str) -> GatewayScenario:
+    """Return the gateway scenario a (digits-only) card number maps to."""
+    return TEST_CARDS.get(card_number, DEFAULT_SCENARIO)
